@@ -19,7 +19,7 @@ DhakaFlix, CircleFTP, CinePlex, FlixHub, CTGMovies, Ghuri, BAS PLAY and Discover
 
 ## Changes to the original plugins
 
-- **Discovery Flix 1.1.1:** TV search uses the site's live search, because the old search address ignores the title. File names with an apostrophe are found too.
+- **Discovery Flix 1.1.2:** uses the site's live search, because the old search pages ignore the title for shows and miss some films. File names with an apostrophe are found too.
 - **BAS PLAY 1.1.1:** opens the requested episode instead of the first one listed. Titles with an apostrophe match.
 
 The other files are unchanged. Run `node --test` to check the two changes.

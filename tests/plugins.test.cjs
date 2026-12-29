@@ -26,6 +26,28 @@ test('Discovery Flix finds a show with the live search, also when a file name ha
   assert.deepEqual(found.map(s => s.url), ['http://cdn/S05E13.To%27hajiilee.mkv']);
 });
 
+test('Discovery Flix picks the film from the right year', async () => {
+  const base = 'https://movies.discoveryftp.net';
+  const card = (id, year) => `<a href="/m/view/${id}"><div>Dune</div><div>  Year : ${year} <br> Category:English</div></a>`;
+  const found = await streams('dflix', {
+    tmdb: { title: 'Dune', release_date: '2021-09-15' },
+    [`POST ${base}/search term=Dune&types=m`]: card(1, 2000) + card(2, 2021),
+    [`GET ${base}/m/view/2`]: '<a href="http://cdn/Dune.2021.1080p.mkv">x</a>'
+  }, '438631', 'movie');
+  assert.deepEqual(found.map(s => s.url), ['http://cdn/Dune.2021.1080p.mkv']);
+});
+
+test('Discovery Flix tells two shows with one name apart', async () => {
+  const base = 'https://movies.discoveryftp.net';
+  const card = (id, air) => `<a href="/s/view/${id}"><div>ONE PIECE</div><div> Air : ${air} <br> Gen : Action</div></a>`;
+  const found = await streams('dflix', {
+    tmdb: { name: 'One Piece', first_air_date: '2023-08-31' },
+    [`POST ${base}/search term=One%20Piece&types=s`]: card(1, '1999-10-20') + card(2, '2023-08-31'),
+    [`GET ${base}/s/view/2`]: '<a href="http://cdn/live.S01E01.mkv">x</a>'
+  }, '111110', 'tv', 1, 1);
+  assert.deepEqual(found.map(s => s.url), ['http://cdn/live.S01E01.mkv']);
+});
+
 test('BAS PLAY opens the requested episode, not the first one listed', async () => {
   const base = 'http://10.20.30.40';
   const card = (id, name) => `<a href="view.php?id=${id}"><img alt="${name}"></a>`;

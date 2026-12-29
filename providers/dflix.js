@@ -33,21 +33,19 @@ function getMeta(kind, id, key) {
 // kind: 'm' (movies) or 's' (series)
 function search(base, kind, q) {
   var viewRe = new RegExp('href=["\']/' + kind + '/view/(\\d+)["\']');
-  var tv = kind === 's';
-  // /s/find/ ignores the title and always answers with the series home page
-  return (tv ? fetch(base + '/search', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'term=' + encodeURIComponent(q) + '&types=s' })
-             : fetch(base + '/m/find/' + encodeURIComponent(q)))
+  // the old /m/find/ and /s/find/ pages miss titles or ignore the query
+  return fetch(base + '/search', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'term=' + encodeURIComponent(q) + '&types=' + kind })
     .then(function (r) { return r.text(); })
     .then(function (html) {
       var out = [];
-      html.split(tv ? '<a ' : '<div class="card"').slice(1).forEach(function (p) {
+      html.split('<a ').slice(1).forEach(function (p) {
         var id = (p.match(viewRe) || [])[1];
         if (!id) return;
         var d = p.slice(Math.max(0, p.indexOf('class="details"')));
         var tokens = d.replace(/<[^>]+>/g, '|').split('|')
           .map(function (s) { return s.replace(/&amp;/g, '&').replace(/&#039;|&#39;/g, "'").trim(); })
           .filter(Boolean);
-        var year = (tokens.join(' ').match(/(\d{4})-\d{2}-\d{2}/) || [])[1] || '';
+        var year = (tokens.join(' ').match(/(?:Year|Air)\s*:\s*(\d{4})/) || [])[1] || '';
         out.push({ id: id, tokens: tokens, year: year });
       });
       return out;

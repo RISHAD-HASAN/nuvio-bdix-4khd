@@ -1,6 +1,6 @@
 {
   "name": "Nuvio BDIX + 4KHD",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "BDIX providers that answer on this connection, plus 4KHDHub and HDHub4u",
   "author": "mushiii",
   "scrapers": [
@@ -134,7 +134,7 @@
       "id": "dflix",
       "name": "Discovery Flix",
       "description": "Discovery Flix (movies.discoveryftp.net) scraper for Nuvio",
-      "version": "1.1.1",
+      "version": "1.1.2",
       "author": "ohhraiyan",
       "supportedTypes": [
         "movie",
