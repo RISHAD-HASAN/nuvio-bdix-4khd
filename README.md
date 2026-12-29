@@ -19,7 +19,7 @@ DhakaFlix, CircleFTP, CinePlex, FlixHub, CTGMovies, Ghuri, BAS PLAY and Discover
 
 ## Changes to the original plugins
 
-- **All BDIX plugins:** results arrive in about 0.5 to 2 seconds instead of 7 to 16. Nuvio waits for every timer to run out, cancelled ones included, so the request limit now runs in short steps.
+- **All BDIX plugins:** results arrive in about 0.5 to 2 seconds. Six of the eight took 6 to 16 seconds before. Nuvio waits for every timer to run out, cancelled ones included, so the request limit now runs in short steps.
 - **Discovery Flix 1.1.2:** uses the site's live search, because the old search pages ignore the title for shows and miss some films. File names with an apostrophe are found too.
 - **BAS PLAY 1.1.1:** opens the requested episode instead of the first one listed. Titles with an apostrophe match.
 
