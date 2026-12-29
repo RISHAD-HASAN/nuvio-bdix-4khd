@@ -1,6 +1,6 @@
 {
   "name": "Nuvio BDIX + 4KHD",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "BDIX providers, plus 4KHDHub, HDHub4u and MovieLinkBD",
   "author": "mushiii",
   "scrapers": [
@@ -178,7 +178,7 @@
       "id": "hdhub4u",
       "name": "HDHub4u",
       "description": "HDHub4u streams with release tags, codecs and separate quality choices",
-      "version": "1.1.1",
+      "version": "1.1.2",
       "author": "Community fork (upstream: Nuvio Team)",
       "supportedTypes": [
         "movie",
