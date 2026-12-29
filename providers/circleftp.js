@@ -32,7 +32,16 @@ function run(genFn) {
 
 function safeFetch(url, options, timeoutMs) {
   var controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-  var timer = controller ? setTimeout(function () { controller.abort(); }, timeoutMs || 7000) : null;
+  var left = timeoutMs || 7000;
+  var timer = null;
+  // Nuvio hands over results only after every timer has run out, cancelled ones
+  // included, so wait in short steps instead of one long timer per request.
+  function tick() {
+    if (left <= 0) return controller.abort();
+    left -= 250;
+    timer = setTimeout(tick, 250);
+  }
+  if (controller) tick();
   var opts = Object.assign({}, options || {}, {
     headers: Object.assign({ "User-Agent": UA }, (options && options.headers) || {}),
     skipSizeCheck: true
@@ -117,12 +126,12 @@ function resolveMeta(id, mediaType, tmdbKey) {
 
 function qualityOf(s) {
   var l = String(s || "").toLowerCase();
-  if (/2160p|4k|uhd/.test(l)) return "4K";
+  if (/2160p|\b4k\b|uhd/.test(l)) return "4K";
   if (/1080p|fhd/.test(l)) return "1080p";
-  if (/720p|hd/.test(l)) return "720p";
+  if (/720p/.test(l)) return "720p";
   if (/480p/.test(l)) return "480p";
   if (/360p/.test(l)) return "360p";
-  return "1080p";
+  return "HD";
 }
 
 function yearOf(s) {
@@ -196,12 +205,12 @@ function getStreams(tmdbId, mediaType, season, episode) {
           var ep = sd2.episodes.filter(function (x) { return episodeNumber(x.title) === e; })[0];
           if (!ep || typeof ep.link !== "string") return;
           url = ep.link.trim();
-          q = qualityOf(matches[i].quality || ep.title || url);
+          q = qualityOf([matches[i].quality, ep.title, url].join(" "));
           title = "[CircleFTP] S" + s + "E" + e + " - " + q;
         } else {
           if (typeof d.content !== "string") return;
           url = d.content.trim();
-          q = qualityOf(matches[i].quality || d.title || url);
+          q = qualityOf([matches[i].quality, d.title, url].join(" "));
           title = "[CircleFTP] " + q + (matches[i].quality && matches[i].quality !== q ? " - " + matches[i].quality : "");
         }
         if (!/^https?:\/\//i.test(url) || seen[url]) return;
@@ -209,7 +218,7 @@ function getStreams(tmdbId, mediaType, season, episode) {
         streams.push({ name: PROVIDER_NAME, title: title, url: url, quality: q, headers: { "User-Agent": UA } });
       });
       console.log("[CircleFTP] " + streams.length + " stream(s)");
-      return streams;
+      return streams.filter(function (st) { return !/^(?:360|480|720)p$/.test(st.quality); }); // 1080p and above only
     } catch (err) {
       console.log("[CircleFTP] error:", err.message);
       return [];

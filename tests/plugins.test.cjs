@@ -61,3 +61,22 @@ test('BAS PLAY opens the requested episode, not the first one listed', async () 
   assert.deepEqual(found.map(s => s.url), [`${base}/Data/right.mkv`]);
   assert.deepEqual(await streams('basplay', pages, '61889', 'tv', 1, 2), []);
 });
+
+test('CircleFTP drops files below 1080p, keeps unlabelled ones, and leaves no long timer behind', async () => {
+  const api = 'http://new.circleftp.net:5000/api', waits = [], original = globalThis.setTimeout;
+  const post = (id, quality) => ({ id, type: 'singleVideo', name: 'Dune', year: '2021', quality });
+  globalThis.setTimeout = (run, ms) => { waits.push(ms); return original(run, ms); };
+  try {
+    const found = await streams('circleftp', {
+      tmdb: { title: 'Dune', release_date: '2021-09-15' },
+      [`GET ${api}/posts?searchTerm=Dune&order=desc`]: { posts: [post(1, '720p'), post(2, '1080p'), post(3, 'HD')] },
+      [`GET ${api}/posts/1`]: { content: 'http://cdn/low.mkv' },
+      [`GET ${api}/posts/2`]: { content: 'http://cdn/good.mkv' },
+      [`GET ${api}/posts/3`]: { content: 'http://cdn/unlabelled.mkv' }
+    }, '438631', 'movie');
+    assert.deepEqual(found.map(s => s.url), ['http://cdn/good.mkv', 'http://cdn/unlabelled.mkv']);
+    assert.ok(waits.length && waits.every(ms => ms <= 250));
+  } finally {
+    globalThis.setTimeout = original;
+  }
+});

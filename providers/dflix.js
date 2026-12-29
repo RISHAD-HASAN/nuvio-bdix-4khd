@@ -159,7 +159,7 @@ function getStreams(tmdbId, mediaType, season, episode) {
               headers: { Referer: page },
               provider: 'dflix'
             };
-          });
+          }).filter(function (st) { return !/^(?:480|720)p$/i.test(st.quality); }); // 1080p and above only
         });
       });
   }).catch(function () { return []; });

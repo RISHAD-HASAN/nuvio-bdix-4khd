@@ -1,4 +1,4 @@
-// Nuvio Dual Providers 1.0.1. Edit src/ and run npm run build. See NOTICE.md.
+// Nuvio Dual Providers 1.1.0. Edit src/ and run npm run build. See NOTICE.md.
 // Only the HTTP URL features these providers need. Some Nuvio runtimes don't
 // expose URL; others provide a partial version whose hostname isn't writable.
 function ProviderURL(value, base) {
@@ -58,6 +58,19 @@ function providerDelay(ms) {
 function providerClearTimer(timer) {
   if (timer !== undefined && typeof clearTimeout === 'function') clearTimeout(timer);
 }
+// Nuvio hands over results only after every timer has run out, cancelled ones
+// included, so wait in short steps instead of one long timer per request.
+function providerDeadline(ms, expire) {
+  let left = ms, timer;
+  const step = () => {
+    if (left <= 0) { expire(); return; }
+    const wait = Math.min(left, 250);
+    left -= wait;
+    timer = setTimeout(step, wait);
+  };
+  if (typeof setTimeout === 'function') step();
+  return () => providerClearTimer(timer);
+}
 function providerHeaders(headers) {
   return { get: function(name) {
     if (!headers) return null;
@@ -86,7 +99,7 @@ function providerSlot(task) {
         if (next) next();
       });
     };
-    if (providerActive < 6) run(); else providerQueue.push(run);
+    if (providerActive < 16) run(); else providerQueue.push(run);
   });
 }
 function providerFetch(url, options) {
@@ -94,16 +107,16 @@ function providerFetch(url, options) {
   const opts = options || {};
   function attempt(count) {
     return providerSlot(() => {
-      let timer;
+      let stop;
       const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
       const requestOptions = Object.assign({}, opts);
       if (controller && !requestOptions.signal) requestOptions.signal = controller.signal;
-      const timeout = typeof setTimeout === 'function' ? new Promise((_, reject) => {
-        timer = setTimeout(() => {
+      const timeout = new Promise((_, reject) => {
+        stop = providerDeadline(opts.timeout || 15000, () => {
           if (controller) controller.abort();
           reject(new Error('Provider request timed out'));
-        }, opts.timeout || 15000);
-      }) : null;
+        });
+      });
       // Keep text/JSON reads within the deadline, but never buffer known media.
       const request = Promise.resolve().then(() => fetch(url, requestOptions)).then(res =>
         Promise.resolve().then(() => {
@@ -122,8 +135,8 @@ function providerFetch(url, options) {
           }));
         })
       );
-      return (timeout ? Promise.race([request, timeout]) : request).then(res => {
-        providerClearTimer(timer);
+      return Promise.race([request, timeout]).then(res => {
+        stop();
         // Preserve manual redirects used by host extractors.
         if (res.ok === false && !(opts.redirect === 'manual' && res.status >= 300 && res.status < 400)) {
           const error = new Error('HTTP ' + res.status);
@@ -131,7 +144,7 @@ function providerFetch(url, options) {
           throw error;
         }
         return res;
-      }, err => { providerClearTimer(timer); throw err; });
+      }, err => { stop(); throw err; });
     }).catch(err => {
       // A probe with its own time limit is not worth a second wait.
       const canRetry = !opts.timeout && (!opts.method || opts.method.toUpperCase() === 'GET') &&
@@ -141,6 +154,23 @@ function providerFetch(url, options) {
     });
   }
   return attempt(0);
+}
+// Hosts answer 403/404 once a file is deleted or over its quota. They refuse
+// HEAD for working files too, so only a small read tells the two apart.
+var providerProbes = new Map();
+function providerProbe(url, headers) {
+  // shortcut: some networks cannot reach this mirror, and Nuvio then holds all results back
+  // for 40 seconds. Remove once Nuvio stops waiting for requests that are still open.
+  if (/\.yecaj284668044\.workers\.dev\//.test(url)) return Promise.resolve({ alive: false, headers: providerHeaders(null) });
+  if (!providerProbes.has(url)) providerProbes.set(url, providerFetch(url, { timeout: 6000, headers: Object.assign({}, headers, { Range: 'bytes=0-1' }) })
+    .then(response => ({ alive: !/^text\/html/i.test(response.headers.get('content-type') || ''), headers: response.headers }),
+      // A busy host may recover by the time of playback; an unreachable one won't.
+      error => ({ alive: /^HTTP (?:429|5\d\d)$/.test(error.message), headers: providerHeaders(null) })));
+  return providerProbes.get(url);
+}
+function providerAlive(links, headers) {
+  return Promise.all(links.map(link => providerProbe(link.url, Object.assign({}, headers, link.headers))))
+    .then(probes => links.filter((_, index) => probes[index].alive));
 }
 function providerCodec(text) {
   const t = String(text || '');
@@ -168,6 +198,10 @@ function providerResolution(text) {
   const m = t.match(/\b(2160|1440|1080|720|576|480|360)p\b/i);
   return m ? Number(m[1]) : /\b4k\b/i.test(t) ? 2160 : 0;
 }
+// Only 1080p and above is wanted. Text without any resolution passes.
+function providerTooLow(text) {
+  return /\b(?:360|480|576|720)p?\b/i.test(text) && !/(?:1080|1440|2160)|\b4k\b/i.test(text);
+}
 function providerRank(value) {
   if (/^(?:4k|2160p)$/i.test(String(value))) return 2160;
   const m = String(value || '').match(/^(\d{3,4})p?$/i);
@@ -176,7 +210,7 @@ function providerRank(value) {
 function providerFinalize(streams) {
   const seen = new Set();
   return (streams || []).filter(s => {
-    if (!s || !providerHttpUrl(s.url) || /\.(?:zip|rar|7z)(?:$|[?#])/i.test(s.url)) return false;
+    if (!s || !providerHttpUrl(s.url) || providerTooLow(String(s.quality || '')) || /\.(?:zip|rar|7z)(?:$|[?#])/i.test(s.url)) return false;
     // Do not remove signed query parameters or collapse by resolution.
     const headers = Object.keys(s.headers || {}).sort().map(k => [k, s.headers[k]]);
     const key = JSON.stringify([s.url, headers]);
@@ -681,6 +715,12 @@ function getTMDBDetails(tmdbId, mediaType) {
 // src/hdhub4u/extractors.js
 var import_cheerio_without_node_native = __toESM(require("cheerio-without-node-native"));
 var import_crypto_js = __toESM(require("crypto-js"));
+// Several buttons often lead to one HubCloud page; load it once per search.
+var pageCache = new Map();
+function fetchPage(url, referer) {
+  if (!pageCache.has(url)) pageCache.set(url, providerFetch(url, { headers: Object.assign({}, HEADERS, { Referer: referer }) }).then((response) => response.text()));
+  return pageCache.get(url);
+}
 function getRedirectLinks(url, depth = 0) {
   return __async(this, null, function* () {
     try {
@@ -856,10 +896,7 @@ function resolveGbpsLink(url, referer, depth = 0) {
     } catch (e) {
       // Some hosts reject HEAD; fall back to a GET that aborts after headers.
       try {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 3000);
-        const get = yield providerFetch(url, { method: "GET", headers: playHeaders, redirect: "manual", signal: controller.signal });
-        clearTimeout(timer);
+        const get = yield providerFetch(url, { method: "GET", headers: playHeaders, redirect: "manual", timeout: 3000 });
         const resolved = followRedirect(get);
         if (resolved.redirect) return yield resolveGbpsLink(resolved.redirect, url, depth + 1);
         return { url: resolved.url, headers: playHeaders };
@@ -874,8 +911,7 @@ function hubCloudExtractor(url, referer, depth = 0) {
     var _a;
     try {
       let currentUrl = url.replace("hubcloud.ink", "hubcloud.dad");
-      const pageResponse = yield providerFetch(currentUrl, { headers: __spreadProps(__spreadValues({}, HEADERS), { Referer: referer }) });
-      let pageData = yield pageResponse.text();
+      let pageData = yield fetchPage(currentUrl, referer);
       let finalUrl = currentUrl;
       if (!currentUrl.includes("hubcloud.php")) {
         let nextHref = "";
@@ -894,8 +930,7 @@ function hubCloudExtractor(url, referer, depth = 0) {
             nextHref = `${urlObj.protocol}//${urlObj.hostname}/${nextHref.replace(/^\//, "")}`;
           }
           finalUrl = nextHref;
-          const secondResponse = yield providerFetch(finalUrl, { headers: __spreadProps(__spreadValues({}, HEADERS), { Referer: currentUrl }) });
-          pageData = yield secondResponse.text();
+          pageData = yield fetchPage(finalUrl, currentUrl);
         }
       }
       const $ = import_cheerio_without_node_native.default.load(pageData);
@@ -903,6 +938,7 @@ function hubCloudExtractor(url, referer, depth = 0) {
       const header = $("div.card-header").text().trim();
       const qualityStr = (_a = header.match(/(\d{3,4})[pP]/)) == null ? void 0 : _a[1];
       const quality = qualityStr ? parseInt(qualityStr) : /\b4k\b/i.test(header) ? 2160 : 0;
+      if (providerTooLow(header)) return [];
       const headerDetails = cleanTitle(header);
       const labelExtras = (headerDetails ? `[${headerDetails}]` : "") + (size ? `[${size}]` : "");
       const sizeInBytes = (() => {
@@ -948,10 +984,13 @@ function hubCloudExtractor(url, referer, depth = 0) {
           links.push({ source: `ZipDisk Server ${labelExtras}`, quality, url: link, size: sizeInBytes, fileName });
         } else if (link && link.includes("pixeldra")) {
           asyncTasks.push(pixelDrainExtractor(link).then((results) => results.map((l) => __spreadProps(__spreadValues({}, l), { source: `${l.source} ${labelExtras}`, size: l.size || sizeInBytes, fileName: l.fileName || fileName }))).catch(() => []));
-        } else if (link && !link.includes("magnet:") && link.startsWith("http")) {
+        } else if (link && link.startsWith("http") && !/\/(?:tg|play4u|drive\/zd)\//.test(link)) {
+          // Those three HubCloud pages only lead to Telegram or an app.
           asyncTasks.push(loadExtractor(link, finalUrl, depth + 1).then((extracted) => extracted.map((l) => __spreadProps(__spreadValues({}, l), { quality: l.quality || quality, fileName: l.fileName && l.fileName !== "Unknown" ? l.fileName : fileName }))).catch(() => []));
         }
       }
+      // Start these checks now; getStreams reads the same results later.
+      links.forEach((link) => providerProbe(link.url, HEADERS));
       const asyncResults = yield Promise.all(asyncTasks);
       for (const group of asyncResults) {
         links.push(...group);
@@ -962,18 +1001,11 @@ function hubCloudExtractor(url, referer, depth = 0) {
     }
   });
 }
-function hubCdnMetadata(url, referer) {
-  return __async(this, null, function* () {
-    try {
-      const response = yield providerFetch(url, { method: "HEAD", headers: __spreadProps(__spreadValues({}, HEADERS), { Referer: referer }) });
-      const headers = response.headers;
-      const cd = headers.get("content-disposition") || headers.get("Content-Disposition") || "";
-      const match = cd.match(/filename\s*=\s*["']?([^"';]+)["']?/i);
-      const len = Number(headers.get("content-length") || headers.get("Content-Length") || 0);
-      return { fileName: match ? match[1].trim() : void 0, sizeBytes: len || 0 };
-    } catch (e) {
-      return { fileName: void 0, sizeBytes: 0 };
-    }
+function hubCdnMetadata(url) {
+  return providerProbe(url, HEADERS).then(({ alive, headers }) => {
+    const match = (headers.get("content-disposition") || "").match(/filename\s*=\s*["']?([^"';]+)["']?/i);
+    const total = (headers.get("content-range") || "").match(/\/(\d+)$/);
+    return { alive, fileName: match ? match[1].trim() : void 0, sizeBytes: total ? Number(total[1]) : 0 };
   });
 }
 function hubCdnExtractor(url, referer) {
@@ -1038,7 +1070,8 @@ function hubCdnExtractor(url, referer) {
         }
       }
       if (!finalUrl) return [];
-      const metadata = yield hubCdnMetadata(finalUrl, url);
+      const metadata = yield hubCdnMetadata(finalUrl);
+      if (!metadata.alive || providerTooLow(metadata.fileName || "")) return [];
       const quality = providerResolution(finalUrl) || providerResolution(metadata.fileName || "");
       return [{ source: "HubCdn", quality, url: finalUrl, fileName: metadata.fileName, size: metadata.sizeBytes }];
     } catch (e) {
@@ -1266,7 +1299,7 @@ function getDownloadLinks(mediaUrl, mediaType, targetEpisode) {
     const typeRaw = $("h1.page-title span").text();
     const isMovie = mediaType ? mediaType === "movie" : typeRaw.toLowerCase().includes("movie");
     if (isMovie) {
-      const qualityLinks = $("h3 a, h4 a").filter((i, el) => $(el).text().match(/480|720|1080|2160|4K/i));
+      const qualityLinks = $("h3 a, h4 a").filter((i, el) => $(el).text().match(/1080|2160|4K/i));
       const bodyLinks = $(".page-body > div a").filter((i, el) => {
         const href = $(el).attr("href");
         return href && (href.includes("hdstream4u") || href.includes("hubstream"));
@@ -1300,7 +1333,9 @@ function getDownloadLinks(mediaUrl, mediaType, targetEpisode) {
         const links = anchors.map((i2, a) => $(a).attr("href")).get();
         const isDirectLinkBlock = anchors.get().some((a) => $(a).text().match(/1080|720|4K|2160/i));
         if (isDirectLinkBlock) {
-          links.forEach((link) => {
+          anchors.each((_, a) => {
+            const link = $(a).attr("href");
+            if (providerTooLow($(a).text())) return;
             if (link && /\/packs\//i.test(link)) packLinkBlocks.push(link);
             else directLinkBlocks.push(link);
           });
@@ -1362,7 +1397,7 @@ function getDownloadLinks(mediaUrl, mediaType, targetEpisode) {
       const initialLinks = [];
       episodeLinksMap.forEach((links, epNum) => {
         if (targetEpisode && Number(epNum) !== Number(targetEpisode)) return;
-        const uniqueLinks = [...new Set(links)];
+        const uniqueLinks = [...new Set(links)].filter((link) => !providerTooLow(releaseTitles.get(link) || ""));
         initialLinks.push(...uniqueLinks.map((link) => ({ url: link, episode: epNum })));
       });
       const results = yield Promise.all(initialLinks.map((linkInfo) => __async(this, null, function* () {
@@ -1387,19 +1422,11 @@ function getDownloadLinks(mediaUrl, mediaType, targetEpisode) {
     }
   });
 }
-// Hosts answer 403/404 once a file is deleted or over its quota. They refuse
-// HEAD for working files too, so only a small read tells the two apart.
-function linkIsAlive(link) {
-  return providerFetch(link.url, { timeout: 8000, headers: Object.assign({}, HEADERS, link.headers, { Range: "bytes=0-1" }) })
-    .then((response) => !/^text\/html/i.test(response.headers.get("content-type") || ""))
-    // A busy host may recover by the time of playback; an unreachable one won't.
-    .catch((error) => /^HTTP (?:429|5\d\d)$/.test(error.message));
-}
 function getStreams(tmdbId, mediaType = "movie", season = null, episode = null) {
   return __async(this, null, function* () {
     console.log(`[HDHub4u] Fetching streams for TMDB ID: ${tmdbId}, Type: ${mediaType}`);
     try {
-      const mediaInfo = yield getTMDBDetails(tmdbId, mediaType);
+      const [mediaInfo] = yield Promise.all([getTMDBDetails(tmdbId, mediaType), getSearchEndpoint()]);
       console.log(`[HDHub4u] TMDB Info: "${mediaInfo.title}" (${mediaInfo.year || "N/A"})`);
       const searchQuery = mediaType === "tv" && season ? `${mediaInfo.title} Season ${season}` : mediaInfo.title;
       const searchResults = yield search(searchQuery);
@@ -1417,8 +1444,7 @@ function getStreams(tmdbId, mediaType = "movie", season = null, episode = null) 
       if (mediaType === "tv" && episode !== null) {
         filteredLinks = finalLinks.filter((link) => link.episode === episode);
       }
-      const alive = yield Promise.all(filteredLinks.map(linkIsAlive));
-      filteredLinks = filteredLinks.filter((_, index) => alive[index]);
+      filteredLinks = yield providerAlive(filteredLinks, HEADERS);
       const streams = filteredLinks.map((link) => {
         let mediaTitle = link.fileName && link.fileName !== "Unknown" ? link.fileName : mediaInfo.title;
         if (mediaType === "tv" && season && episode) {

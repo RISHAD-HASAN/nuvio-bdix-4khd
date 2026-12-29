@@ -1,4 +1,4 @@
-// Nuvio Dual Providers 1.0.0. Edit src/ and run npm run build. See NOTICE.md.
+// Nuvio Dual Providers 1.1.0. Edit src/ and run npm run build. See NOTICE.md.
 // Only the HTTP URL features these providers need. Some Nuvio runtimes don't
 // expose URL; others provide a partial version whose hostname isn't writable.
 function ProviderURL(value, base) {
@@ -58,6 +58,19 @@ function providerDelay(ms) {
 function providerClearTimer(timer) {
   if (timer !== undefined && typeof clearTimeout === 'function') clearTimeout(timer);
 }
+// Nuvio hands over results only after every timer has run out, cancelled ones
+// included, so wait in short steps instead of one long timer per request.
+function providerDeadline(ms, expire) {
+  let left = ms, timer;
+  const step = () => {
+    if (left <= 0) { expire(); return; }
+    const wait = Math.min(left, 250);
+    left -= wait;
+    timer = setTimeout(step, wait);
+  };
+  if (typeof setTimeout === 'function') step();
+  return () => providerClearTimer(timer);
+}
 function providerHeaders(headers) {
   return { get: function(name) {
     if (!headers) return null;
@@ -86,7 +99,7 @@ function providerSlot(task) {
         if (next) next();
       });
     };
-    if (providerActive < 6) run(); else providerQueue.push(run);
+    if (providerActive < 16) run(); else providerQueue.push(run);
   });
 }
 function providerFetch(url, options) {
@@ -94,16 +107,16 @@ function providerFetch(url, options) {
   const opts = options || {};
   function attempt(count) {
     return providerSlot(() => {
-      let timer;
+      let stop;
       const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
       const requestOptions = Object.assign({}, opts);
       if (controller && !requestOptions.signal) requestOptions.signal = controller.signal;
-      const timeout = typeof setTimeout === 'function' ? new Promise((_, reject) => {
-        timer = setTimeout(() => {
+      const timeout = new Promise((_, reject) => {
+        stop = providerDeadline(opts.timeout || 15000, () => {
           if (controller) controller.abort();
           reject(new Error('Provider request timed out'));
-        }, 15000);
-      }) : null;
+        });
+      });
       // Keep text/JSON reads within the deadline, but never buffer known media.
       const request = Promise.resolve().then(() => fetch(url, requestOptions)).then(res =>
         Promise.resolve().then(() => {
@@ -122,8 +135,8 @@ function providerFetch(url, options) {
           }));
         })
       );
-      return (timeout ? Promise.race([request, timeout]) : request).then(res => {
-        providerClearTimer(timer);
+      return Promise.race([request, timeout]).then(res => {
+        stop();
         // Preserve manual redirects used by host extractors.
         if (res.ok === false && !(opts.redirect === 'manual' && res.status >= 300 && res.status < 400)) {
           const error = new Error('HTTP ' + res.status);
@@ -131,15 +144,33 @@ function providerFetch(url, options) {
           throw error;
         }
         return res;
-      }, err => { providerClearTimer(timer); throw err; });
+      }, err => { stop(); throw err; });
     }).catch(err => {
-      const canRetry = (!opts.method || opts.method.toUpperCase() === 'GET') &&
+      // A probe with its own time limit is not worth a second wait.
+      const canRetry = !opts.timeout && (!opts.method || opts.method.toUpperCase() === 'GET') &&
         err.retryable !== false && count < 1;
       if (!canRetry) throw err;
       return providerDelay(350).then(() => attempt(count + 1));
     });
   }
   return attempt(0);
+}
+// Hosts answer 403/404 once a file is deleted or over its quota. They refuse
+// HEAD for working files too, so only a small read tells the two apart.
+var providerProbes = new Map();
+function providerProbe(url, headers) {
+  // shortcut: some networks cannot reach this mirror, and Nuvio then holds all results back
+  // for 40 seconds. Remove once Nuvio stops waiting for requests that are still open.
+  if (/\.yecaj284668044\.workers\.dev\//.test(url)) return Promise.resolve({ alive: false, headers: providerHeaders(null) });
+  if (!providerProbes.has(url)) providerProbes.set(url, providerFetch(url, { timeout: 6000, headers: Object.assign({}, headers, { Range: 'bytes=0-1' }) })
+    .then(response => ({ alive: !/^text\/html/i.test(response.headers.get('content-type') || ''), headers: response.headers }),
+      // A busy host may recover by the time of playback; an unreachable one won't.
+      error => ({ alive: /^HTTP (?:429|5\d\d)$/.test(error.message), headers: providerHeaders(null) })));
+  return providerProbes.get(url);
+}
+function providerAlive(links, headers) {
+  return Promise.all(links.map(link => providerProbe(link.url, Object.assign({}, headers, link.headers))))
+    .then(probes => links.filter((_, index) => probes[index].alive));
 }
 function providerCodec(text) {
   const t = String(text || '');
@@ -167,6 +198,10 @@ function providerResolution(text) {
   const m = t.match(/\b(2160|1440|1080|720|576|480|360)p\b/i);
   return m ? Number(m[1]) : /\b4k\b/i.test(t) ? 2160 : 0;
 }
+// Only 1080p and above is wanted. Text without any resolution passes.
+function providerTooLow(text) {
+  return /\b(?:360|480|576|720)p?\b/i.test(text) && !/(?:1080|1440|2160)|\b4k\b/i.test(text);
+}
 function providerRank(value) {
   if (/^(?:4k|2160p)$/i.test(String(value))) return 2160;
   const m = String(value || '').match(/^(\d{3,4})p?$/i);
@@ -175,7 +210,7 @@ function providerRank(value) {
 function providerFinalize(streams) {
   const seen = new Set();
   return (streams || []).filter(s => {
-    if (!s || !providerHttpUrl(s.url) || /\.(?:zip|rar|7z)(?:$|[?#])/i.test(s.url)) return false;
+    if (!s || !providerHttpUrl(s.url) || providerTooLow(String(s.quality || '')) || /\.(?:zip|rar|7z)(?:$|[?#])/i.test(s.url)) return false;
     // Do not remove signed query parameters or collapse by resolution.
     const headers = Object.keys(s.headers || {}).sort().map(k => [k, s.headers[k]]);
     const key = JSON.stringify([s.url, headers]);
@@ -571,7 +606,7 @@ function fetchPageUrl(name, year, isSeries) {
       // Sites append descriptors (e.g. "Marvel Phase 3", "Full Movie"); accept
       // when the card title starts with or contains the search title, in
       // addition to the exact-normalized and Levenshtein-ratio checks.
-      const match = normCard === normName || normCard.startsWith(normName) || normCard.includes(normName) || distance / Math.max(movieCardTitle.length, name.length, 1) < 0.2;
+      const match = (" " + normCard + " ").includes(" " + normName + " ") || distance / Math.max(movieCardTitle.length, name.length, 1) < 0.2;
       console.log(`[4KHDHub] Checking: "${movieCardTitle}" (Dist: ${distance}) vs "${name}"`);
       return match;
     }).map((_, el) => {
@@ -699,6 +734,7 @@ function streamFromLink(link, sourceMeta) {
 function extractSourceResults($, el, context) {
   return __async(this, null, function* () {
     const meta = extractReleaseMeta($, el, context);
+    if (meta.height && meta.height < 1080) return null;
     const hblinksLink = $(el).find("a").filter((_, a) => {
       const href = $(a).attr("href") || "";
       return href.includes("hblinks") || href.includes("hubstream.dad");
@@ -774,10 +810,7 @@ function resolve4kLink(url, referer, depth = 0) {
       return { url: resolved.url, headers: playHeaders };
     } catch (e) {
       try {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 3000);
-        const get = yield providerFetch(url, { method: "GET", headers: playHeaders, redirect: "manual", signal: controller.signal });
-        clearTimeout(timer);
+        const get = yield providerFetch(url, { method: "GET", headers: playHeaders, redirect: "manual", timeout: 3000 });
         const resolved = followRedirect(get);
         if (resolved.redirect) return yield resolve4kLink(resolved.redirect, url, depth + 1);
         return { url: resolved.url, headers: playHeaders };
@@ -855,7 +888,7 @@ function extractHubCloud(hubCloudUrl, baseMeta) {
       }]:[]).catch(()=>[])
       : Promise.resolve([{source:link.source,url:link.url,headers:void 0,meta:link.meta}])
     ));
-    return validated.reduce((all,part)=>all.concat(part),[]);
+    return providerAlive(validated.reduce((all,part)=>all.concat(part),[]), { "User-Agent": USER_AGENT });
   });
 }
 function extractHblinks(hblinksUrl, baseMeta, depth = 0) {
@@ -912,7 +945,7 @@ function extractHblinks(hblinksUrl, baseMeta, depth = 0) {
 var cheerio3 = require("cheerio-without-node-native");
 function getStreams(tmdbId, type, season, episode) {
   return __async(this, null, function* () {
-    const tmdbDetails = yield getTmdbDetails(tmdbId, type);
+    const [tmdbDetails] = yield Promise.all([getTmdbDetails(tmdbId, type), fetchLatestDomain()]);
     if (!tmdbDetails)
       return [];
     const { title, year } = tmdbDetails;
@@ -934,7 +967,7 @@ function getStreams(tmdbId, type, season, episode) {
       const episodeStr = "Episode-" + String(episode).padStart(2, "0");
       $(".episode-item").each((_, el) => {
         if ($(".episode-title", el).text().includes(seasonStr)) {
-          const downloadItems = $(".episode-download-item", el).filter((_2, item) => $(item).text().includes(episodeStr));
+          const downloadItems = $(".episode-download-item", el).filter((_2, item) => new RegExp(episodeStr + "(?!\\d)").test($(item).text()));
           downloadItems.each((_2, item) => {
             itemsToProcess.push({ item, context: {
               title: $(el).find(".episode-title").first().text().trim(),

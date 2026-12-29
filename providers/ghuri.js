@@ -31,7 +31,16 @@ function run(genFn) {
 
 function safeFetch(url, options, timeoutMs) {
   var controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-  var timer = controller ? setTimeout(function () { controller.abort(); }, timeoutMs || 10000) : null;
+  var left = timeoutMs || 10000;
+  var timer = null;
+  // Nuvio hands over results only after every timer has run out, cancelled ones
+  // included, so wait in short steps instead of one long timer per request.
+  function tick() {
+    if (left <= 0) return controller.abort();
+    left -= 250;
+    timer = setTimeout(tick, 250);
+  }
+  if (controller) tick();
   var opts = Object.assign({}, options || {}, {
     headers: Object.assign({ "User-Agent": UA }, (options && options.headers) || {}),
     skipSizeCheck: true
@@ -282,7 +291,7 @@ function buildStreams(html, base, pageUrl, card, label) {
       name: PROVIDER_NAME,
       title: "[Ghuri] " + label + tag + (size ? " | " + size : ""),
       url: encodePath(u),
-      quality: q,
+      quality: q === "HD" ? qualityOf(site) : q,
       headers: { "User-Agent": UA, Referer: pageUrl }
     };
   });
@@ -345,7 +354,7 @@ function getStreams(tmdbId, mediaType, season, episode) {
         });
       });
       console.log("[Ghuri] " + streams.length + " stream(s)");
-      return streams;
+      return streams.filter(function (st) { return !/^(?:360|480|720)p$/.test(st.quality); }); // 1080p and above only
     } catch (err) {
       console.log("[Ghuri] error:", err.message);
       return [];

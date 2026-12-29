@@ -1,14 +1,14 @@
 {
   "name": "Nuvio BDIX + 4KHD",
-  "version": "1.0.2",
-  "description": "BDIX providers that answer on this connection, plus 4KHDHub and HDHub4u",
+  "version": "1.1.0",
+  "description": "BDIX providers, plus 4KHDHub, HDHub4u and MovieLinkBD",
   "author": "mushiii",
   "scrapers": [
     {
       "id": "dhakaflix",
       "name": "DhakaFlix",
       "description": "DhakaFlix scraper for Nuvio",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "author": "mushiii",
       "supportedTypes": [
         "movie",
@@ -26,7 +26,7 @@
       "id": "circleftp",
       "name": "CircleFTP",
       "description": "CircleFTP scraper for Nuvio",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "author": "mushiii",
       "supportedTypes": [
         "movie",
@@ -44,7 +44,7 @@
       "id": "cineplex",
       "name": "CinePlex",
       "description": "CinePlex scraper for Nuvio",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "author": "mushiii",
       "supportedTypes": [
         "movie",
@@ -62,7 +62,7 @@
       "id": "flixhub",
       "name": "FlixHub",
       "description": "FlixHub scraper for Nuvio",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "author": "mushiii",
       "supportedTypes": [
         "movie",
@@ -80,7 +80,7 @@
       "id": "ctgmovies",
       "name": "CTGMovies",
       "description": "CTGMovies scraper for Nuvio",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "author": "mushiii",
       "supportedTypes": [
         "movie",
@@ -98,7 +98,7 @@
       "id": "ghuri",
       "name": "Ghuri",
       "description": "Ghuri scraper for Nuvio",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "author": "mushiii",
       "supportedTypes": [
         "movie",
@@ -116,7 +116,7 @@
       "id": "basplay",
       "name": "BAS PLAY",
       "description": "BAS PLAY scraper for Nuvio",
-      "version": "1.1.1",
+      "version": "1.2.0",
       "author": "ohhraiyan",
       "supportedTypes": [
         "movie",
@@ -134,7 +134,7 @@
       "id": "dflix",
       "name": "Discovery Flix",
       "description": "Discovery Flix (movies.discoveryftp.net) scraper for Nuvio",
-      "version": "1.1.2",
+      "version": "1.2.0",
       "author": "ohhraiyan",
       "supportedTypes": [
         "movie",
@@ -152,7 +152,7 @@
       "id": "4khdhub",
       "name": "4KHDHub",
       "description": "4KHDHub streams with release tags, codecs and separate quality choices",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "author": "Community fork (upstream: Nuvio Team)",
       "supportedTypes": [
         "movie",
@@ -178,7 +178,7 @@
       "id": "hdhub4u",
       "name": "HDHub4u",
       "description": "HDHub4u streams with release tags, codecs and separate quality choices",
-      "version": "1.0.1",
+      "version": "1.1.0",
       "author": "Community fork (upstream: Nuvio Team)",
       "supportedTypes": [
         "movie",
@@ -201,6 +201,34 @@
         "hi"
       ],
       "notes": "Follows HDHub4u multi-step pack flows, including HubDrive packs and HubCDN files, with episode-tagged streams and high-speed download support."
+    },
+    {
+      "id": "movielinkbd",
+      "name": "MovieLinkBD",
+      "description": "Movies, series and anime at 1080p and above, mostly Hindi and English audio",
+      "version": "1.0.0",
+      "author": "RISHAD-HASAN",
+      "supportedTypes": [
+        "movie",
+        "tv"
+      ],
+      "filename": "providers/movielinkbd.js",
+      "enabled": true,
+      "hasSettings": false,
+      "formats": [
+        "mkv",
+        "mp4"
+      ],
+      "resources": [
+        "stream"
+      ],
+      "supportsExternalPlayer": true,
+      "contentLanguage": [
+        "hi",
+        "en",
+        "bn"
+      ],
+      "notes": "1080p and above only. Opens the requested title or episode and lists the direct servers of each file."
     }
   ]
 }

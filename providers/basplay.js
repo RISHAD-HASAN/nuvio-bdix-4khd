@@ -142,6 +142,7 @@ function getStreams(tmdbId, mediaType, season, episode) {
           if (!f) return [];
           var src = absUrl(BASE, f.src);
           var q = (dec(src).match(/(2160|1080|720|480)p/i) || [])[0] || 'Unknown';
+          if (/^(?:480|720)p$/i.test(q)) return []; // 1080p and above only
           var label = isTv
             ? title + ' S' + ('0' + season).slice(-2) + 'E' + ('0' + episode).slice(-2) + ' ' + q
             : title + ' ' + q;

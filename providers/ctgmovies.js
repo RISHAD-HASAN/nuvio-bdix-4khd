@@ -33,7 +33,16 @@ function run(genFn) {
 
 function safeFetch(url, options, timeoutMs) {
   var controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-  var timer = controller ? setTimeout(function () { controller.abort(); }, timeoutMs || 10000) : null;
+  var left = timeoutMs || 10000;
+  var timer = null;
+  // Nuvio hands over results only after every timer has run out, cancelled ones
+  // included, so wait in short steps instead of one long timer per request.
+  function tick() {
+    if (left <= 0) return controller.abort();
+    left -= 250;
+    timer = setTimeout(tick, 250);
+  }
+  if (controller) tick();
   var opts = Object.assign({}, options || {}, {
     headers: Object.assign({ "User-Agent": UA }, (options && options.headers) || {}),
     skipSizeCheck: true
@@ -284,9 +293,12 @@ function getStreams(tmdbId, mediaType, season, episode) {
       var kind = isTv ? "tv" : "movies";
       var settings = (typeof globalThis !== "undefined" && globalThis.SCRAPER_SETTINGS) || {};
       BASE = String(settings.ctgUrl || "https://ctgmovies.com").trim().replace(/\/+$/, "");
-      var remote = yield remoteCookie(String(settings.ctgCookieUrl || "https://ctgmovies.puls3.workers.dev/cookie").trim(), String(settings.ctgCookieKey || "").trim());
-      var cookie = buildCookie(remote || settings.ctgCookie);
-      var meta = yield resolveMeta(tmdbId, mediaType, settings.tmdbApiKey || null);
+      var first = yield Promise.all([
+        remoteCookie(String(settings.ctgCookieUrl || "https://ctgmovies.puls3.workers.dev/cookie").trim(), String(settings.ctgCookieKey || "").trim()),
+        resolveMeta(tmdbId, mediaType, settings.tmdbApiKey || null)
+      ]);
+      var cookie = buildCookie(first[0] || settings.ctgCookie);
+      var meta = first[1];
       if (!meta || !meta.title) {
         console.log("[CTGMovies] could not resolve title for id " + JSON.stringify(tmdbId));
         return [];
@@ -355,7 +367,7 @@ function getStreams(tmdbId, mediaType, season, episode) {
       if (!cookie) console.log("[CTGMovies] no cookie: set Cookie Worker URL/Key in settings");
       if (!streams.length) console.log("[CTGMovies] no links found (cookie expired, geo block, or title missing?)");
       console.log("[CTGMovies] " + streams.length + " stream(s)");
-      return streams;
+      return streams.filter(function (st) { return !/^(?:360|480|720)p$/.test(st.quality); }); // 1080p and above only
     } catch (err) {
       console.log("[CTGMovies] error:", err.message);
       return [];
