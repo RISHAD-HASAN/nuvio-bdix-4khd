@@ -1,4 +1,4 @@
-// Nuvio Dual Providers 1.0.0. Edit src/ and run npm run build. See NOTICE.md.
+// Nuvio Dual Providers 1.0.1. Edit src/ and run npm run build. See NOTICE.md.
 // Only the HTTP URL features these providers need. Some Nuvio runtimes don't
 // expose URL; others provide a partial version whose hostname isn't writable.
 function ProviderURL(value, base) {
@@ -102,7 +102,7 @@ function providerFetch(url, options) {
         timer = setTimeout(() => {
           if (controller) controller.abort();
           reject(new Error('Provider request timed out'));
-        }, 15000);
+        }, opts.timeout || 15000);
       }) : null;
       // Keep text/JSON reads within the deadline, but never buffer known media.
       const request = Promise.resolve().then(() => fetch(url, requestOptions)).then(res =>
@@ -133,7 +133,8 @@ function providerFetch(url, options) {
         return res;
       }, err => { providerClearTimer(timer); throw err; });
     }).catch(err => {
-      const canRetry = (!opts.method || opts.method.toUpperCase() === 'GET') &&
+      // A probe with its own time limit is not worth a second wait.
+      const canRetry = !opts.timeout && (!opts.method || opts.method.toUpperCase() === 'GET') &&
         err.retryable !== false && count < 1;
       if (!canRetry) throw err;
       return providerDelay(350).then(() => attempt(count + 1));
@@ -1167,7 +1168,7 @@ function resolvePackEpisodeLinks(blockUrl, referer, targetEpisode) {
       const $ = import_cheerio_without_node_native2.default.load(html);
       const pageTitle = $("title").text() || "";
       const episodeMatch = (text) => {
-        const match = String(text || "").match(/(?:EPISODE\s*[-:]?\s*(\d+)|\bE\s*[-:]?\s*(\d+)\b)/i);
+        const match = String(text || "").match(/(?:EPISODE\s*[-:]?\s*(\d+)|(?:\b|S\d{1,2})E\s*[-:]?\s*(\d+)\b)/i);
         return match ? parseInt(match[1] || match[2], 10) : null;
       };
       const toAbsolute = (href) => {
@@ -1251,7 +1252,9 @@ function getDownloadLinks(mediaUrl, mediaType, targetEpisode) {
     }
     const response = yield providerFetch(mediaUrl, { headers: __spreadProps(__spreadValues({}, HEADERS), { Referer: `${domain}/` }) });
     const data = yield response.text();
-    const $ = import_cheerio_without_node_native2.default.load(data);
+    // Nuvio's wrappers expose no tag name and $.html(el) is the inner HTML,
+    // so label the tags the episode scan below has to recognise.
+    const $ = import_cheerio_without_node_native2.default.load(data.replace(/<(hr|h[1-6])\b/gi, '<$1 data-tag="$1"'));
     const releaseTitles = new Map();
     $("h3, h4, h5").each((_, heading) => {
       const title = $(heading).text().trim();
@@ -1311,11 +1314,10 @@ function getDownloadLinks(mediaUrl, mediaType, targetEpisode) {
           episodeLinksMap.get(epNum).push(...links);
           let nextElement = $el.next();
           while (nextElement.length) {
-            // Native wrappers don't expose tagName. Use the outer HTML to
-            // stop at a separator or the next episode's heading.
-            const outer = $.html(nextElement.get(0)) || "";
-            if (/^\s*<hr\b/i.test(outer)) break;
-            if (/^\s*<h[1-6]\b/i.test(outer) && /\b(?:episode\s*[-:]?\s*\d+|E\d+)\b/i.test(nextElement.text())) break;
+            // Stop at a separator or the next episode's heading.
+            const tag = nextElement.attr("data-tag") || "";
+            if (/^hr$/i.test(tag)) break;
+            if (/^h\d$/i.test(tag) && /\b(?:episode\s*[-:]?\s*\d+|E\d+)\b/i.test(nextElement.text())) break;
             const siblingLinks = nextElement.find("a[href]").map((i2, a) => $(a).attr("href")).get();
             episodeLinksMap.get(epNum).push(...siblingLinks);
             nextElement = nextElement.next();
@@ -1350,9 +1352,8 @@ function getDownloadLinks(mediaUrl, mediaType, targetEpisode) {
             blockLinks.forEach((link) => {
               if (targetEpisode && link.episode !== Number(targetEpisode))
                 return;
-              if (!episodeLinksMap.has(link.episode))
-                episodeLinksMap.set(link.episode, []);
-              episodeLinksMap.get(link.episode).push(link.url);
+              // Already resolved to a file, so it must not go through loadExtractor again.
+              packStreams.push(Object.assign({}, link, { releaseTitle: releaseTitles.get(blockUrl) || "" }));
             });
           } catch (e) {
           }
@@ -1386,6 +1387,14 @@ function getDownloadLinks(mediaUrl, mediaType, targetEpisode) {
     }
   });
 }
+// Hosts answer 403/404 once a file is deleted or over its quota. They refuse
+// HEAD for working files too, so only a small read tells the two apart.
+function linkIsAlive(link) {
+  return providerFetch(link.url, { timeout: 8000, headers: Object.assign({}, HEADERS, link.headers, { Range: "bytes=0-1" }) })
+    .then((response) => !/^text\/html/i.test(response.headers.get("content-type") || ""))
+    // A busy host may recover by the time of playback; an unreachable one won't.
+    .catch((error) => /^HTTP (?:429|5\d\d)$/.test(error.message));
+}
 function getStreams(tmdbId, mediaType = "movie", season = null, episode = null) {
   return __async(this, null, function* () {
     console.log(`[HDHub4u] Fetching streams for TMDB ID: ${tmdbId}, Type: ${mediaType}`);
@@ -1408,6 +1417,8 @@ function getStreams(tmdbId, mediaType = "movie", season = null, episode = null) 
       if (mediaType === "tv" && episode !== null) {
         filteredLinks = finalLinks.filter((link) => link.episode === episode);
       }
+      const alive = yield Promise.all(filteredLinks.map(linkIsAlive));
+      filteredLinks = filteredLinks.filter((_, index) => alive[index]);
       const streams = filteredLinks.map((link) => {
         let mediaTitle = link.fileName && link.fileName !== "Unknown" ? link.fileName : mediaInfo.title;
         if (mediaType === "tv" && season && episode) {
