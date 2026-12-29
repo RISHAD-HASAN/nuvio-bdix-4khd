@@ -1,0 +1,206 @@
+{
+  "name": "Nuvio BDIX + 4KHD",
+  "version": "1.0.0",
+  "description": "BDIX providers that answer on this connection, plus 4KHDHub and HDHub4u",
+  "author": "mushiii",
+  "scrapers": [
+    {
+      "id": "dhakaflix",
+      "name": "DhakaFlix",
+      "description": "DhakaFlix scraper for Nuvio",
+      "version": "1.1.0",
+      "author": "mushiii",
+      "supportedTypes": [
+        "movie",
+        "tv"
+      ],
+      "filename": "providers/dhakaflix.js",
+      "enabled": true,
+      "hasSettings": true,
+      "formats": [
+        "mkv",
+        "mp4"
+      ]
+    },
+    {
+      "id": "circleftp",
+      "name": "CircleFTP",
+      "description": "CircleFTP scraper for Nuvio",
+      "version": "1.0.0",
+      "author": "mushiii",
+      "supportedTypes": [
+        "movie",
+        "tv"
+      ],
+      "filename": "providers/circleftp.js",
+      "enabled": true,
+      "hasSettings": true,
+      "formats": [
+        "mkv",
+        "mp4"
+      ]
+    },
+    {
+      "id": "cineplex",
+      "name": "CinePlex",
+      "description": "CinePlex scraper for Nuvio",
+      "version": "1.0.0",
+      "author": "mushiii",
+      "supportedTypes": [
+        "movie",
+        "tv"
+      ],
+      "filename": "providers/cineplex.js",
+      "enabled": true,
+      "hasSettings": true,
+      "formats": [
+        "mkv",
+        "mp4"
+      ]
+    },
+    {
+      "id": "flixhub",
+      "name": "FlixHub",
+      "description": "FlixHub scraper for Nuvio",
+      "version": "1.0.0",
+      "author": "mushiii",
+      "supportedTypes": [
+        "movie",
+        "tv"
+      ],
+      "filename": "providers/flixhub.js",
+      "enabled": true,
+      "hasSettings": true,
+      "formats": [
+        "mkv",
+        "mp4"
+      ]
+    },
+    {
+      "id": "ctgmovies",
+      "name": "CTGMovies",
+      "description": "CTGMovies scraper for Nuvio",
+      "version": "1.0.0",
+      "author": "mushiii",
+      "supportedTypes": [
+        "movie",
+        "tv"
+      ],
+      "filename": "providers/ctgmovies.js",
+      "enabled": true,
+      "hasSettings": true,
+      "formats": [
+        "mkv",
+        "mp4"
+      ]
+    },
+    {
+      "id": "ghuri",
+      "name": "Ghuri",
+      "description": "Ghuri scraper for Nuvio",
+      "version": "1.0.0",
+      "author": "mushiii",
+      "supportedTypes": [
+        "movie",
+        "tv"
+      ],
+      "filename": "providers/ghuri.js",
+      "enabled": true,
+      "hasSettings": true,
+      "formats": [
+        "mkv",
+        "mp4"
+      ]
+    },
+    {
+      "id": "basplay",
+      "name": "BAS PLAY",
+      "description": "BAS PLAY scraper for Nuvio",
+      "version": "1.1.1",
+      "author": "ohhraiyan",
+      "supportedTypes": [
+        "movie",
+        "tv"
+      ],
+      "filename": "providers/basplay.js",
+      "enabled": true,
+      "hasSettings": true,
+      "formats": [
+        "mkv",
+        "mp4"
+      ]
+    },
+    {
+      "id": "dflix",
+      "name": "Discovery Flix",
+      "description": "Discovery Flix (movies.discoveryftp.net) scraper for Nuvio",
+      "version": "1.1.1",
+      "author": "ohhraiyan",
+      "supportedTypes": [
+        "movie",
+        "tv"
+      ],
+      "filename": "providers/dflix.js",
+      "enabled": true,
+      "hasSettings": true,
+      "formats": [
+        "mkv",
+        "mp4"
+      ]
+    },
+    {
+      "id": "4khdhub",
+      "name": "4KHDHub",
+      "description": "4KHDHub streams with release tags, codecs and separate quality choices",
+      "version": "1.0.0",
+      "author": "Community fork (upstream: Nuvio Team)",
+      "supportedTypes": [
+        "movie",
+        "tv"
+      ],
+      "filename": "providers/4khdhub.js",
+      "enabled": true,
+      "hasSettings": false,
+      "formats": [
+        "mkv"
+      ],
+      "resources": [
+        "stream"
+      ],
+      "supportsExternalPlayer": true,
+      "logo": "https://www.google.com/s2/favicons?domain=4khdhub.one&sz=128",
+      "contentLanguage": [
+        "en"
+      ],
+      "notes": "Resolves HubCloud, HubDrive and Hblinks pack links into direct 4K/2160p streams with release and codec labels."
+    },
+    {
+      "id": "hdhub4u",
+      "name": "HDHub4u",
+      "description": "HDHub4u streams with release tags, codecs and separate quality choices",
+      "version": "1.0.0",
+      "author": "Community fork (upstream: Nuvio Team)",
+      "supportedTypes": [
+        "movie",
+        "tv"
+      ],
+      "filename": "providers/hdhub4u.js",
+      "enabled": true,
+      "hasSettings": false,
+      "formats": [
+        "mkv",
+        "mp4"
+      ],
+      "resources": [
+        "stream"
+      ],
+      "supportsExternalPlayer": true,
+      "logo": "https://www.google.com/s2/favicons?domain=new17.hdhub4u.cl&sz=128",
+      "contentLanguage": [
+        "en",
+        "hi"
+      ],
+      "notes": "Follows HDHub4u multi-step pack flows, including HubDrive packs and HubCDN files, with episode-tagged streams and high-speed download support."
+    }
+  ]
+}
