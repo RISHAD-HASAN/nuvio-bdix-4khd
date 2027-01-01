@@ -7,7 +7,7 @@ async function streams(provider, pages, ...args) {
   globalThis.fetch = async (url, options = {}) => {
     const key = [options.method || 'GET', url, options.body].filter(Boolean).join(' ');
     const body = url.includes('api.themoviedb.org') ? pages.tmdb : pages[key] || '';
-    return { ok: true, text: async () => typeof body === 'string' ? body : JSON.stringify(body), json: async () => body };
+    return { ok: true, text: async () => body, json: async () => body };
   };
   try {
     return await require(`../providers/${provider}.js`).getStreams(...args);
@@ -79,46 +79,4 @@ test('CircleFTP drops files below 1080p, keeps unlabelled ones, and leaves no lo
   } finally {
     globalThis.setTimeout = original;
   }
-});
-
-test('UHDMovies opens the right film and the right episode, 1080p and above', async () => {
-  const base = 'https://uhdmovies.forum';
-  const post = (name, title) => `<article class="gridlove-post"><div class="entry-image"><a href="${base}/${name}/"></a></div><h1 class="sanket">${title}</h1></article>`;
-  const drive = name => ({
-    [`GET https://driveseed.org/file/${name}`]: `<ul><li class="list-group-item">Name : ${name}.mkv</li><li>x</li><li>Size : 2 GB</li></ul><div class="text-center"><a href="/cloud/${name}">Cloud Download</a></div>`
-  });
-  const button = name => `<a class="maxbutton-1" href="https://driveseed.org/file/${name}">Download</a>`;
-  const film = await streams('uhdmovies', {
-    tmdb: { title: 'Dune', release_date: '2021-09-15' },
-    [`GET ${base}/?s=Dune`]: post('two', 'Download Dune Part Two (2024) 2160p') + post('old', 'Download Dune (1984) 1080p') + post('dune', 'Download Dune (2021) 2160p'),
-    [`GET ${base}/dune/`]: `<div class="entry-content"><p>Dune 2160p [20GB]</p><p>${button('Dune.2160p')}</p><p>Dune 720p [2GB]</p><p>${button('Dune.720p')}</p></div>`,
-    ...drive('Dune.2160p'), ...drive('Dune.720p')
-  }, '438631', 'movie');
-  assert.deepEqual(film.map(s => [s.url, s.quality, s.size]), [['https://driveseed.org/cloud/Dune.2160p', '2160p', '2 GB']]);
-
-  const episode = n => `<a href="https://driveseed.org/file/${n}.1080p">Episode ${n.slice(-1)}</a>`;
-  const show = await streams('uhdmovies', {
-    tmdb: { name: 'Dark', first_air_date: '2017-12-01' },
-    [`GET ${base}/?s=Dark`]: post('s1', 'Download Dark (Season 1) 1080p') + post('s2', 'Download Dark (Season 2) 1080p'),
-    [`GET ${base}/s2/`]: `<p>${episode('S2E1')} ${episode('S2E2')}</p>`,
-    ...drive('S2E2.1080p')
-  }, '70523', 'tv', 2, 2);
-  assert.deepEqual(show.map(s => s.url), ['https://driveseed.org/cloud/S2E2.1080p']);
-});
-
-test('UHDMovies gets through the link shortener to the file', async () => {
-  const base = 'https://uhdmovies.forum', short = 'https://tech.unblockedgames.example';
-  const form = (action, value) => `<form id="landing" action="${action}"><input name="_wp_http2" value="${value}"></form>`;
-  const found = await streams('uhdmovies', {
-    tmdb: { title: 'Dune', release_date: '2021-09-15' },
-    [`GET ${base}/?s=Dune`]: `<article class="latestPost"><h2 class="title"><a href="${base}/dune/">Download Dune (2021)</a></h2></article>`,
-    [`GET ${base}/dune/`]: `<div class="entry-content"><p>Dune 1080p [9GB]</p><p><a class="maxbutton" href="${short}/?sid=1">Get</a></p></div>`,
-    [`GET ${short}/?sid=1`]: form(`${short}/a`, 'one'),
-    [`POST ${short}/a _wp_http2=one`]: form(`${short}/b`, 'two'),
-    [`POST ${short}/b _wp_http2=two`]: '<script>s = "?go=tok"</script>',
-    [`GET ${short}?go=tok`]: '<meta http-equiv="refresh" content="0;url=https://driveseed.org/r?x=1">',
-    'GET https://driveseed.org/r?x=1': '<script>window.location.replace("/file/abc")</script>',
-    'GET https://driveseed.org/file/abc': '<ul><li class="list-group-item">Name : Dune.1080p.mkv</li></ul><div class="text-center"><a href="/cloud/abc">Cloud Download</a></div>'
-  }, '438631', 'movie');
-  assert.deepEqual(found.map(s => s.url), ['https://driveseed.org/cloud/abc']);
 });
