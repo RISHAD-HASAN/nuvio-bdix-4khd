@@ -1,7 +1,7 @@
 {
   "name": "Nuvio BDIX + 4KHD",
-  "version": "1.1.2",
-  "description": "BDIX providers, plus 4KHDHub, HDHub4u and MovieLinkBD",
+  "version": "1.2.0",
+  "description": "BDIX providers, plus 4KHDHub, HDHub4u, MovieLinkBD and UHDMovies",
   "author": "mushiii",
   "scrapers": [
     {
@@ -229,6 +229,32 @@
         "bn"
       ],
       "notes": "1080p and above only. Opens the requested title or episode and lists the direct servers of each file."
+    },
+    {
+      "id": "uhdmovies",
+      "name": "UHDMovies",
+      "description": "UHDMovies films and series at 1080p and above",
+      "version": "1.0.0",
+      "author": "Community fork (upstream: Nuvio Team)",
+      "supportedTypes": [
+        "movie",
+        "tv"
+      ],
+      "filename": "providers/uhdmovies.js",
+      "enabled": true,
+      "hasSettings": false,
+      "formats": [
+        "mkv"
+      ],
+      "resources": [
+        "stream"
+      ],
+      "supportsExternalPlayer": true,
+      "logo": "https://www.google.com/s2/favicons?domain=uhdmovies.forum&sz=128",
+      "contentLanguage": [
+        "en"
+      ],
+      "notes": "1080p and above only. Lists the Instant and Cloud servers of each file."
     }
   ]
 }
